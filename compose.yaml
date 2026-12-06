@@ -1,0 +1,26 @@
+services:
+  n8n:
+    image: n8nio/n8n:2.50.7
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      GENERIC_TIMEZONE: UTC
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Set N8N_ENCRYPTION_KEY in .env}
+      N8N_RUNNERS_ENABLED: "true"
+      N8N_RUNNERS_MODE: internal
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto
+      N8N_PAYLOAD_SIZE_MAX: "1"
+      CONVEX_SITE_URL: ${CONVEX_SITE_URL:?Set CONVEX_SITE_URL in .env}
+      CONVEX_TO_N8N_SECRET: ${CONVEX_TO_N8N_SECRET:?Set CONVEX_TO_N8N_SECRET in .env}
+      N8N_TO_CONVEX_SECRET: ${N8N_TO_CONVEX_SECRET:?Set N8N_TO_CONVEX_SECRET in .env}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n:/workflows:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  n8n_data:

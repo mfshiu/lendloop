@@ -1,0 +1,213 @@
+{
+  "name": "LendLoop · Daily overdue reminders",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      },
+      "id": "5e06c143-fb8a-406d-a603-167f754ff4d6",
+      "name": "Daily at 09:00 UTC",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.N8N_TO_CONVEX_SECRET;\nif (!secret) throw new Error('Outbound signing key is missing');\nconst input = $input.first().json;\nconst cursor = input.cursor ?? null;\nconst payload = JSON.stringify({ cursor, day: input.day });\nconst next = null;\nconst path = '/automation/overdue';\nconst timestamp = String(Math.floor(Date.now() / 1000));\nconst message = ['POST', path, timestamp, payload].join('\\n');\nconst signature = crypto.createHmac('sha256', secret).update(message).digest('hex');\nreturn [{ json: { body: { payload }, timestamp, signature, next } }];"
+      },
+      "id": "5e06c143-fb8a-406d-a603-167f42dd165a",
+      "name": "Sign overdue page request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL.replace(/\\/$/, '') + '/automation/overdue' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.signature }}"
+            },
+            {
+              "name": "x-lendloop-timestamp",
+              "value": "={{ $json.timestamp }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 8000
+        }
+      },
+      "id": "5e06c143-fb8a-406d-a603-167f8a34bcf6",
+      "name": "Fetch overdue page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 600
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.N8N_TO_CONVEX_SECRET;\nif (!secret) throw new Error('Outbound signing key is missing');\nconst { eventIds, cursor, day } = $input.first().json;\nif (!Array.isArray(eventIds) || eventIds.length > 25) throw new Error('Invalid overdue page');\nconst next = cursor ? { cursor, day } : null;\nconst payload = JSON.stringify({ kind: 'overdue', eventIds });\nconst path = '/automation/record';\nconst timestamp = String(Math.floor(Date.now() / 1000));\nconst message = ['POST', path, timestamp, payload].join('\\n');\nconst signature = crypto.createHmac('sha256', secret).update(message).digest('hex');\nreturn [{ json: { body: { payload }, timestamp, signature, next } }];"
+      },
+      "id": "5e06c143-fb8a-406d-a603-167fbe3dc897",
+      "name": "Build reminder batch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL.replace(/\\/$/, '') + '/automation/record' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.signature }}"
+            },
+            {
+              "name": "x-lendloop-timestamp",
+              "value": "={{ $json.timestamp }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 8000
+        }
+      },
+      "id": "5e06c143-fb8a-406d-a603-167f8fcfb494",
+      "name": "Deliver reminder batch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 600
+    },
+    {
+      "parameters": {
+        "jsCode": "const { next } = $('Build reminder batch').itemMatching(0).json;\nreturn next ? [{ json: next }] : [];"
+      },
+      "id": "5e06c143-fb8a-406d-a603-167fa4e4bf81",
+      "name": "Continue to next page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Daily at 09:00 UTC": {
+      "main": [
+        [
+          {
+            "node": "Sign overdue page request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign overdue page request": {
+      "main": [
+        [
+          {
+            "node": "Fetch overdue page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch overdue page": {
+      "main": [
+        [
+          {
+            "node": "Build reminder batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build reminder batch": {
+      "main": [
+        [
+          {
+            "node": "Deliver reminder batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deliver reminder batch": {
+      "main": [
+        [
+          {
+            "node": "Continue to next page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Continue to next page": {
+      "main": [
+        [
+          {
+            "node": "Sign overdue page request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  },
+  "pinData": {}
+}

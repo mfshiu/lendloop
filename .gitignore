@@ -1,0 +1,10 @@
+node_modules/
+.next/
+.convex/
+convex/_generated/.cache/
+.env*
+!.env.example
+*.tsbuildinfo
+coverage/
+playwright-report/
+test-results/

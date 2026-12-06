@@ -1,0 +1,128 @@
+{
+  "name": "LendLoop · Request notifications",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "5e06c143-fb8a-406d-a603-167f9f7b3661",
+      "name": "Receive signed Convex event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "bce9504a-bc08-4178-8e39-6c7a3749c9d1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst { headers, body } = $input.first().json;\nconst timestamp = headers['x-lendloop-timestamp'] ?? '';\nconst signature = headers['x-lendloop-signature'] ?? '';\nconst payload = body?.payload;\nconst secret = $env.CONVEX_TO_N8N_SECRET;\nif (!secret) throw new Error('Inbound signing key is missing');\nif (typeof payload !== 'string' || payload.length > 2048 || !/^\\d{10}$/.test(timestamp) ||\n    Math.abs(Date.now() / 1000 - Number(timestamp)) > 300 || !/^[\\da-f]{64}$/.test(signature)) {\n  throw new Error('Invalid webhook signature');\n}\nconst message = ['POST', '/webhook/lendloop-request', timestamp, payload].join('\\n');\nconst expected = crypto.createHmac('sha256', secret).update(message).digest();\nif (!crypto.timingSafeEqual(expected, Buffer.from(signature, 'hex'))) throw new Error('Invalid webhook signature');\nconst event = JSON.parse(payload);\nif (typeof event.eventId !== 'string' || event.eventId.length > 128) throw new Error('Invalid event ID');\nreturn [{ json: { eventIds: [event.eventId] } }];"
+      },
+      "id": "5e06c143-fb8a-406d-a603-167fdaa1cf76",
+      "name": "Verify event signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        250,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.N8N_TO_CONVEX_SECRET;\nif (!secret) throw new Error('Outbound signing key is missing');\nconst next = null;\nconst payload = JSON.stringify({ kind: 'request', eventIds: $input.first().json.eventIds });\nconst path = '/automation/record';\nconst timestamp = String(Math.floor(Date.now() / 1000));\nconst message = ['POST', path, timestamp, payload].join('\\n');\nconst signature = crypto.createHmac('sha256', secret).update(message).digest('hex');\nreturn [{ json: { body: { payload }, timestamp, signature, next } }];"
+      },
+      "id": "5e06c143-fb8a-406d-a603-167f0811de79",
+      "name": "Sign delivery write-back",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL.replace(/\\/$/, '') + '/automation/record' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.signature }}"
+            },
+            {
+              "name": "x-lendloop-timestamp",
+              "value": "={{ $json.timestamp }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 8000
+        }
+      },
+      "id": "5e06c143-fb8a-406d-a603-167f1926f297",
+      "name": "Deliver to mock inbox",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        750,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 600
+    }
+  ],
+  "connections": {
+    "Receive signed Convex event": {
+      "main": [
+        [
+          {
+            "node": "Verify event signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify event signature": {
+      "main": [
+        [
+          {
+            "node": "Sign delivery write-back",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign delivery write-back": {
+      "main": [
+        [
+          {
+            "node": "Deliver to mock inbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  },
+  "pinData": {}
+}
